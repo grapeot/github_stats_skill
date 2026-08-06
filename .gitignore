@@ -1,0 +1,42 @@
+# Dependencies
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime data
+runtime/
+*.db
+*.sqlite
+*.sqlite3
+
+# Clone workspace (depth=1 clones for line counting)
+tmp_clones/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Test / lint cache
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
