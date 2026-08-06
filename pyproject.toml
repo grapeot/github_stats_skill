@@ -32,6 +32,7 @@ packages = ["src/github_stats_skill"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100
@@ -39,3 +40,4 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP"]
+ignore = ["E501"]
