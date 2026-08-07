@@ -32,6 +32,8 @@ def collect_yearly_summary(
     all_owned = client.get_owned_repos(pushed_after=f"{year}-01-01T00:00:00Z")
     repos_created_by_month: dict[str, int] = {}
     for repo in all_owned:
+        if repo.get("isFork"):
+            continue
         created = repo["createdAt"][:7]  # "2026-03"
         if created.startswith(str(year)):
             repos_created_by_month[created] = repos_created_by_month.get(created, 0) + 1
@@ -69,9 +71,10 @@ def _collect_repo_stats(
     client: GitHubClient, year: int, all_owned: list[dict]
 ) -> list[RepoStats]:
     """Build the full repo list and fetch contributor stats."""
-    year_start_ts = int(
-        __import__("datetime").datetime(year, 1, 1).timestamp()
-    )
+    import datetime
+
+    year_start_ts = int(datetime.datetime(year, 1, 1, tzinfo=datetime.UTC).timestamp())
+    year_end_ts = int(datetime.datetime(year + 1, 1, 1, tzinfo=datetime.UTC).timestamp())
 
     # Union of repos committed to + repos pushed in the year
     committed_repos = set(client.get_repos_committed_in_year(year))
@@ -86,7 +89,7 @@ def _collect_repo_stats(
     repo_meta = {r["nameWithOwner"]: r for r in all_owned}
 
     # Fetch stats in parallel
-    stats_results = client.fetch_contributor_stats_batch(all_repo_names, year_start_ts)
+    stats_results = client.fetch_contributor_stats_batch(all_repo_names, year_start_ts, year_end_ts)
 
     repos = []
     for stat in stats_results:
@@ -98,7 +101,7 @@ def _collect_repo_stats(
                 commits=stat.get("commits", 0),
                 additions=stat.get("additions", 0),
                 deletions=stat.get("deletions", 0),
-                visibility=meta.get("visibility", "public").lower(),
+                visibility=meta.get("visibility", "unknown").lower() if meta else "unknown",
                 is_fork=meta.get("isFork", False),
             )
         )
@@ -169,13 +172,17 @@ def _is_binary(path: Path, sample_size: int = 8192) -> bool:
 
 def collect_contribution_calendar(client: GitHubClient, year: int) -> ContributionCalendar:
     """Fetch the daily contribution calendar for heatmap rendering."""
-    days_data = client.get_contribution_calendar(year)
-    if not days_data:
+    weeks_data = client.get_contribution_calendar(year)
+    if not weeks_data:
         return ContributionCalendar(year=year)
 
-    max_count = max(d["count"] for d in days_data) or 1
+    all_days = [d for week in weeks_data for d in week]
+    if not all_days:
+        return ContributionCalendar(year=year)
+
+    max_count = max(d["count"] for d in all_days) or 1
     days = []
-    for d in days_data:
+    for d in all_days:
         count = d["count"]
         if count == 0:
             level = 0
@@ -189,4 +196,6 @@ def collect_contribution_calendar(client: GitHubClient, year: int) -> Contributi
             level = 4
         days.append(DayContribution(date=d["date"], count=count, level=level))
 
-    return ContributionCalendar(year=year, days=days)
+    cal = ContributionCalendar(year=year, days=days)
+    cal.weeks = weeks_data  # type: ignore
+    return cal

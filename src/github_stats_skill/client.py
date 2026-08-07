@@ -194,7 +194,7 @@ class GitHubClient:
                 names.add(r["repository"]["nameWithOwner"])
         return sorted(names)
 
-    def get_contributor_stats(self, repo: str, year_start_ts: int) -> dict:
+    def get_contributor_stats(self, repo: str, year_start_ts: int, year_end_ts: int = 0) -> dict:
         """Fetch stats/contributors for a repo, filtering to the token user.
 
         Returns {repo, commits, additions, deletions}.
@@ -203,7 +203,7 @@ class GitHubClient:
         for attempt in range(self._max_retries):
             status, data = self._rest_get(f"repos/{repo}/stats/contributors")
             if status == 200 and data and data != []:
-                return self._parse_contributor_stats(repo, data, year_start_ts)
+                return self._parse_contributor_stats(repo, data, year_start_ts, year_end_ts)
             if status == 202 or data == []:
                 time.sleep(4)
                 continue
@@ -212,7 +212,9 @@ class GitHubClient:
 
         return {"repo": repo, "commits": 0, "additions": 0, "deletions": 0, "error": "timeout"}
 
-    def _parse_contributor_stats(self, repo: str, data: list, year_start_ts: int) -> dict:
+    def _parse_contributor_stats(
+        self, repo: str, data: list, year_start_ts: int, year_end_ts: int = 0
+    ) -> dict:
         """Parse stats/contributors response, summing weeks in the target year."""
         viewer = self.get_viewer_login()
         commits = 0
@@ -222,21 +224,22 @@ class GitHubClient:
             if contributor.get("author", {}).get("login") == viewer:
                 for week in contributor.get("weeks", []):
                     if week["w"] >= year_start_ts and week["c"] > 0:
-                        commits += week["c"]
-                        additions += week["a"]
-                        deletions += week["d"]
+                        if year_end_ts == 0 or week["w"] < year_end_ts:
+                            commits += week["c"]
+                            additions += week["a"]
+                            deletions += week["d"]
                 break
         return {"repo": repo, "commits": commits, "additions": additions, "deletions": deletions}
 
     def fetch_contributor_stats_batch(
-        self, repos: list[str], year_start_ts: int
+        self, repos: list[str], year_start_ts: int, year_end_ts: int = 0
     ) -> list[dict]:
         """Fetch contributor stats for many repos in parallel."""
         results: list[dict] = [None] * len(repos)  # type: ignore
 
         def _fetch(idx_repo):
             idx, repo = idx_repo
-            return idx, self.get_contributor_stats(repo, year_start_ts)
+            return idx, self.get_contributor_stats(repo, year_start_ts, year_end_ts)
 
         with ThreadPoolExecutor(max_workers=self._concurrency) as pool:
             futures = {pool.submit(_fetch, (i, r)): i for i, r in enumerate(repos)}
@@ -246,8 +249,12 @@ class GitHubClient:
 
         return results
 
-    def get_contribution_calendar(self, year: int) -> list[dict]:
-        """Fetch daily contribution counts for the year via GraphQL."""
+    def get_contribution_calendar(self, year: int) -> list[list[dict]]:
+        """Fetch daily contribution counts for the year via GraphQL.
+
+        Returns a list of weeks, each week is a list of {date, count}.
+        Preserves GitHub's week boundaries (Sunday-start) for correct heatmap alignment.
+        """
         start = f"{year}-01-01T00:00:00Z"
         end = f"{year + 1}-01-01T00:00:00Z"
         query = (
@@ -258,8 +265,11 @@ class GitHubClient:
         )
         data = self._graphql(query, {"from": start, "to": end})
         weeks = data["viewer"]["contributionsCollection"]["contributionCalendar"]["weeks"]
-        days = []
+        result = []
         for week in weeks:
-            for day in week["contributionDays"]:
-                days.append({"date": day["date"], "count": day["contributionCount"]})
-        return days
+            days = [
+                {"date": d["date"], "count": d["contributionCount"]}
+                for d in week["contributionDays"]
+            ]
+            result.append(days)
+        return result

@@ -240,18 +240,32 @@ def render_dashboard(
     output_path: str = "site/index.html",
 ) -> str:
     """Render the static HTML dashboard and write it to output_path."""
-    # Group calendar days into columns (weeks)
+    # Use week-preserved data from the calendar if available
     calendar_cols = []
     if calendar and calendar.days:
-        # GitHub calendar starts on Sunday; group by week
-        current_col = []
-        for day in calendar.days:
-            current_col.append(day)
-            if len(current_col) == 7:
+        if hasattr(calendar, "weeks") and calendar.weeks:
+            # weeks is a list of lists of {date, count} dicts from the API
+            for week in calendar.weeks:
+                col = []
+                for d in week:
+                    # Find the corresponding DayContribution by date
+                    day_obj = next(
+                        (dc for dc in calendar.days if dc.date == d["date"]), None
+                    )
+                    if day_obj:
+                        col.append(day_obj)
+                if col:
+                    calendar_cols.append(col)
+        else:
+            # Fallback: group by 7 (less accurate alignment)
+            current_col = []
+            for day in calendar.days:
+                current_col.append(day)
+                if len(current_col) == 7:
+                    calendar_cols.append(current_col)
+                    current_col = []
+            if current_col:
                 calendar_cols.append(current_col)
-                current_col = []
-        if current_col:
-            calendar_cols.append(current_col)
 
     has_final_lines = any(r.final_lines is not None for r in summary.repos)
 

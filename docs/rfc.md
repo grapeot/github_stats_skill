@@ -34,7 +34,7 @@ The full repo list is the union of:
 
 ### Caching
 
-All API responses are cached to a local SQLite database (`runtime/cache.db`, gitignored) keyed by `(endpoint, params, year)`. Cache entries expire after 24 hours. This allows re-running the dashboard without re-hitting the API. The cache can be cleared with `--no-cache`.
+V1 does not implement API response caching. Each run hits the GitHub API fresh. A future version may add a SQLite cache with 24-hour expiry, but this is not in scope for the initial release.
 
 ### Visualization
 
